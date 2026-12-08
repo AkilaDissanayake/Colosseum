@@ -457,8 +457,19 @@ void PawnSimApi::setPoseInternal(const Pose& pose, bool ignore_collision)
 
     if (enable_teleport)
         params_.pawn->SetActorLocationAndRotation(position, orientation, false, nullptr, ETeleportType::TeleportPhysics);
-    else
-        params_.pawn->SetActorLocationAndRotation(position, orientation, true);
+    else {
+        FHitResult sweep_hit;
+        params_.pawn->SetActorLocationAndRotation(position, orientation, true, &sweep_hit);
+        // Unreal only calls NotifyHit when the blocking hit has a UPrimitiveComponent.
+        // Geometry converted by FastGeo (UE 5.6 World Partition, e.g. City Sample roads)
+        // blocks the sweep but has no component, so the hit was never reported and
+        // the physics body kept sinking through the ground. Report it ourselves.
+        if (sweep_hit.bBlockingHit && sweep_hit.GetComponent() == nullptr) {
+            onCollision(Cast<UPrimitiveComponent>(params_.pawn->GetRootComponent()),
+                        sweep_hit.GetActor(), nullptr, true, sweep_hit.Location, sweep_hit.Normal,
+                        FVector::ZeroVector, sweep_hit);
+        }
+    }
 
     if (state_.tracing_enabled && (state_.last_position - position).SizeSquared() > 0.25) {
         DrawDebugLine(params_.pawn->GetWorld(), state_.last_position, position, trace_color_, true, -1.0F, 0, trace_thickness_);
